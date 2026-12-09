@@ -1,0 +1,1734 @@
+<!DOCTYPE html>
+<html lang="ru" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>ServiceCalc CRM — Личный учёт клиентов и калькулятор ремонта</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+    /* Классическая табличная смета для просмотра и печати */
+    .estimate-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .estimate-table th,
+    .estimate-table td {
+      border: 1px solid #334155;
+      padding: 6px 8px;
+    }
+    html:not(.dark) .estimate-table th,
+    html:not(.dark) .estimate-table td {
+      border-color: #1e293b;
+    }
+    @media print {
+      body * { visibility: hidden; }
+      #estimatePrintArea, #estimatePrintArea * { visibility: visible; }
+      #estimatePrintArea {
+        position: fixed;
+        inset: 0;
+        background: #fff !important;
+        color: #000 !important;
+        padding: 16px;
+      }
+      .estimate-table th, .estimate-table td {
+        border: 1px solid #000 !important;
+        color: #000 !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-[#0b0f19] text-slate-100 min-h-screen pb-24 transition-colors">
+  <div id="app" class="max-w-xl mx-auto px-3.5 pt-3">
+    <!-- Top Header -->
+    <header class="flex items-center justify-between gap-2 mb-3.5 bg-[#121826] dark:bg-[#121826] border border-slate-800/90 rounded-2xl px-3 py-2.5 shadow-sm">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600/20 border border-indigo-500/40 flex items-center justify-center text-indigo-400 shrink-0">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <rect x="4" y="2" width="16" height="20" rx="2" />
+            <line x1="8" y1="6" x2="16" y2="6" />
+            <line x1="8" y1="10" x2="16" y2="10" />
+            <line x1="8" y1="14" x2="12" y2="14" />
+          </svg>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h1 class="font-bold text-sm sm:text-base truncate">ServiceCalc CRM</h1>
+            <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">TG App</span>
+          </div>
+          <p class="text-[11px] text-slate-400 truncate">Локальное хранилище • Только на этом устройстве</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="text-right bg-[#182032] px-2.5 py-1 rounded-xl border border-slate-700/70">
+          <div class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold">Нормо-час</div>
+          <div id="headerRate" class="text-xs font-mono font-bold text-indigo-300">2 500 ₽/ч</div>
+        </div>
+        <button id="themeToggle" type="button" title="Переключить тему"
+          class="w-9 h-9 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/70 flex items-center justify-center text-sm">
+          ☀️
+        </button>
+      </div>
+    </header>
+
+    <!-- TAB 1: ORDERS -->
+    <main id="tab-orders" class="space-y-3">
+      <!-- KPI Cards -->
+      <section class="grid grid-cols-2 gap-2.5">
+        <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400 mb-0.5">Выручка (Выдано)</div>
+          <div id="statRevenue" class="text-lg font-mono font-bold text-white">0 ₽</div>
+        </div>
+        <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400 mb-0.5">Чистая прибыль (Выдано)</div>
+          <div id="statProfit" class="text-lg font-mono font-bold text-emerald-400">0 ₽</div>
+        </div>
+        <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400 mb-0.5">В работе / Ожидают</div>
+          <div id="statPipeline" class="text-lg font-mono font-bold text-amber-400">0 ₽</div>
+        </div>
+        <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-3">
+          <div class="text-[11px] text-slate-400 mb-0.5">Активных заказов</div>
+          <div id="statActive" class="text-lg font-mono font-bold text-indigo-400">0</div>
+        </div>
+      </section>
+
+      <!-- Search -->
+      <div class="relative">
+        <input id="searchInput" type="text" placeholder="Поиск по имени клиента, телефону, @tg или модели..."
+          class="w-full bg-[#121826] border border-slate-800 focus:border-indigo-500 rounded-xl pl-9 pr-3.5 py-2.5 text-sm outline-none" />
+        <span class="absolute left-3 top-2.5 text-slate-500 text-sm">🔍</span>
+      </div>
+
+      <!-- New Order Button -->
+      <button id="openNewOrderBtn" type="button"
+        class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] font-semibold text-sm text-white shadow-lg shadow-indigo-600/20 transition">
+        + Новый заказ
+      </button>
+
+      <!-- Status Filters -->
+      <div id="statusFilters" class="flex gap-2 overflow-x-auto no-scrollbar pb-1 text-xs"></div>
+
+      <!-- Orders List -->
+      <div id="ordersList" class="space-y-3"></div>
+    </main>
+
+    <!-- TAB 2: CALCULATOR (Like photo 2 + additive hours + price list works + discount) -->
+    <section id="tab-calc" class="hidden space-y-3">
+      <!-- Block 1: Time & Complexity -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="font-bold text-base">Время работы и сложность</h2>
+          <span id="calcRateBadge" class="text-xs font-mono font-semibold text-indigo-400">Ставка: 2 500 ₽/ч</span>
+        </div>
+
+        <!-- Master Timer -->
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1.5">
+              <span id="timerDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+              Таймер мастера
+            </span>
+            <span id="timerMinutesPreview" class="text-[11px] font-mono text-slate-400">+0 мин</span>
+          </div>
+          <div id="timerDisplay" class="text-3xl font-mono font-bold tracking-wider text-white">00:00:00</div>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="timerToggleBtn" type="button"
+              class="py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs flex items-center justify-center gap-1">
+              ▶ Старт
+            </button>
+            <button id="timerResetBtn" type="button"
+              class="py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-semibold text-xs">
+              Сброс
+            </button>
+            <button id="timerApplyBtn" type="button"
+              class="py-2 px-3 rounded-xl bg-indigo-950/90 hover:bg-indigo-900 border border-indigo-500/40 text-indigo-300 font-semibold text-xs">
+              + В расчёт
+            </button>
+          </div>
+        </div>
+
+        <!-- Spent Minutes (Additive!) -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs text-slate-400">Затрачено минут (накапливается)</label>
+            <button id="clearMinutesBtn" type="button" class="text-[11px] text-rose-400 hover:underline">Очистить минуты</button>
+          </div>
+          <div class="relative flex items-center">
+            <input id="calcMinutes" type="number" min="0" step="1" value="60"
+              class="w-full bg-[#0b0f19] border border-slate-800 focus:border-indigo-500 rounded-xl px-3.5 py-2.5 text-base font-mono font-bold outline-none pr-20" />
+            <span id="calcHoursLabel" class="absolute right-3.5 text-xs font-mono text-slate-400">1.00 ч</span>
+          </div>
+        </div>
+
+        <!-- Complexity Coefficient (linked to custom works) -->
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="text-xs text-slate-400">Коэффициент сложности</label>
+            <button id="openCustomWorkModalBtn" type="button" class="text-[11px] text-indigo-400 hover:underline font-medium">
+              + Своя работа / сложность
+            </button>
+          </div>
+          <select id="calcComplexitySelect"
+            class="w-full bg-[#0b0f19] border border-slate-800 focus:border-indigo-500 rounded-xl px-3 py-2.5 text-sm outline-none">
+          </select>
+        </div>
+
+        <!-- Additive Quick Buttons + From Price List -->
+        <div class="space-y-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="text-xs text-slate-400 mr-1">Добавить:</span>
+            <button type="button" data-add-min="30" class="add-min-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs font-medium">+30 мин</button>
+            <button type="button" data-add-min="60" class="add-min-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs font-medium">+60 мин (1ч)</button>
+            <button type="button" data-add-min="90" class="add-min-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs font-medium">+90 мин (1.5ч)</button>
+            <button type="button" data-add-min="120" class="add-min-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs font-medium">+120 мин (2ч)</button>
+            <button type="button" data-add-min="180" class="add-min-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs font-medium">+180 мин (3ч)</button>
+            <button id="openPricePickerBtn" type="button"
+              class="ml-auto px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-xs font-semibold text-indigo-300">
+              + Из прайса →
+            </button>
+          </div>
+          <div id="calcAddedWorksList" class="space-y-1.5"></div>
+        </div>
+      </div>
+
+      <!-- Block 2: Parts & Consumables -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="font-bold text-base">Запчасти и расходники</h3>
+            <p class="text-[11px] text-slate-400">Закупка видна только вам, клиент видит цену с наценкой</p>
+          </div>
+          <button id="openAddPartCalcBtn" type="button"
+            class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white shrink-0">
+            + Добавить
+          </button>
+        </div>
+
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-qpart="ШИМ-контроллер заряда" data-buy="450" data-sell="950" class="quick-part-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs">+ ШИМ/контроллер</button>
+          <button type="button" data-qpart="Разъём питания / Type-C" data-buy="300" data-sell="700" class="quick-part-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs">+ Разъём</button>
+          <button type="button" data-qpart="Термопаста / термопрокладки" data-buy="250" data-sell="600" class="quick-part-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs">+ Термоинтерфейс</button>
+          <button type="button" data-qpart="Расходники пайки (флюс, припой, оплётка)" data-buy="150" data-sell="400" class="quick-part-btn px-2.5 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700/60 text-xs">+ Расходники пайки</button>
+        </div>
+
+        <div id="calcPartsList" class="border border-dashed border-slate-800 rounded-xl p-3 text-center text-xs text-slate-400">
+          Запчасти не добавлены
+        </div>
+      </div>
+
+      <!-- Block 3: Discount & Summary -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-sm">Скидка и расчёт итога</span>
+          <div class="flex gap-1">
+            <button type="button" data-dpreset="0" class="dpreset-btn px-2 py-1 rounded-lg bg-[#182032] text-xs">0%</button>
+            <button type="button" data-dpreset="5" class="dpreset-btn px-2 py-1 rounded-lg bg-[#182032] text-xs">5%</button>
+            <button type="button" data-dpreset="10" class="dpreset-btn px-2 py-1 rounded-lg bg-[#182032] text-xs">10%</button>
+            <button type="button" data-dpreset="15" class="dpreset-btn px-2 py-1 rounded-lg bg-[#182032] text-xs">15%</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Размер скидки</label>
+            <input id="calcDiscountVal" type="number" min="0" step="any" value="0"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Формат скидки</label>
+            <select id="calcDiscountType"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500">
+              <option value="percent">Проценты (%)</option>
+              <option value="fixed">Фиксированная (₽)</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+          <input id="calcDiscountLaborOnly" type="checkbox" checked class="rounded accent-indigo-500" />
+          Скидка только на работы (не трогать стоимость оборудования/деталей)
+        </label>
+
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3.5 space-y-1.5 text-xs font-mono">
+          <div class="flex justify-between text-slate-400">
+            <span>1. Оборудование / запчасти (клиенту):</span>
+            <span id="calcSummaryParts">0 ₽</span>
+          </div>
+          <div class="flex justify-between text-slate-400">
+            <span>2. Работы (с учётом сложности):</span>
+            <span id="calcSummaryLabor">0 ₽</span>
+          </div>
+          <div class="flex justify-between text-rose-400">
+            <span>Скидка:</span>
+            <span id="calcSummaryDiscount">-0 ₽</span>
+          </div>
+          <div class="flex justify-between text-white font-bold text-base pt-1.5 border-t border-slate-800">
+            <span>Итого по смете:</span>
+            <span id="calcSummaryTotal">0 ₽</span>
+          </div>
+          <div class="flex justify-between text-emerald-400 pt-0.5">
+            <span>Чистая прибыль (минус закупка):</span>
+            <span id="calcSummaryProfit">0 ₽</span>
+          </div>
+        </div>
+
+        <button id="createOrderFromCalcBtn" type="button"
+          class="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 font-semibold text-sm text-white">
+          Оформить заказ из расчёта →
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 3: RATE & COMPLEXITY RULES -->
+    <section id="tab-rate" class="hidden space-y-3">
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-base">Базовый нормо-час</h2>
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Стоимость 1.00 нормо-часа (₽/ч)</label>
+          <input id="rateInput" type="number" min="0" step="50"
+            class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2.5 text-sm font-mono outline-none focus:border-indigo-500" />
+        </div>
+        <button id="saveRateBtn" type="button"
+          class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white">
+          Сохранить ставку
+        </button>
+      </div>
+
+      <!-- Custom Work Types & Complexity Coefficients -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h3 class="font-bold text-base">Виды работ и сложность</h3>
+            <p class="text-[11px] text-slate-400">Добавляйте свои работы, время (мин) и коэффициент сложности</p>
+          </div>
+          <button id="addWorkPresetBtn2" type="button"
+            class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+            + Добавить
+          </button>
+        </div>
+        <div id="workPresetsList" class="space-y-2"></div>
+      </div>
+    </section>
+
+    <!-- TAB 4: PRICE LIST & BACKUP -->
+    <section id="tab-backup" class="hidden space-y-3">
+      <!-- Price List Manager -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <h2 class="font-bold text-base">Прайс-лист работ и услуг</h2>
+            <p class="text-[11px] text-slate-400">Используется при нажатии «+ Из прайса →» (часы прибавляются)</p>
+          </div>
+          <button id="addWorkPresetBtn3" type="button"
+            class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+            + Работа
+          </button>
+        </div>
+        <div id="priceListWorks" class="space-y-2"></div>
+      </div>
+
+      <!-- Backup JSON -->
+      <div class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-3">
+        <h2 class="font-bold text-base">Резервная копия (JSON)</h2>
+        <p class="text-xs text-slate-400">Сохраняет все заказы, прикреплённые фото, прайс работ, коэффициенты сложности и скидки.</p>
+        <div class="grid grid-cols-2 gap-2.5">
+          <button id="exportJsonBtn" type="button"
+            class="py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+            Скачать бэкап (.json)
+          </button>
+          <label class="py-2.5 px-3 rounded-xl bg-[#182032] hover:bg-slate-800 text-xs font-semibold text-center cursor-pointer border border-slate-700">
+            Загрузить бэкап
+            <input id="importJsonInput" type="file" accept=".json,application/json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- MODAL 1: CREATE / EDIT ORDER (with detailed Estimate items, Photos, Discount) -->
+  <div id="orderModal" class="fixed inset-0 bg-black/80 hidden items-start justify-center p-3 z-50 overflow-y-auto">
+    <div class="bg-[#121826] border border-slate-800 rounded-2xl w-full max-w-xl p-4 space-y-3.5 my-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modalTitle" class="font-bold text-base">Новый заказ</h3>
+        <button id="closeOrderModalBtn" type="button" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+
+      <form id="orderForm" class="space-y-3">
+        <input type="hidden" id="orderId" />
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Устройство / плата *</label>
+            <input id="orderDevice" type="text" required placeholder="DEXP Atlas (EM-IDL819_S_V1.0)"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Статус</label>
+            <select id="orderStatus"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500">
+              <option value="Диагностика">Диагностика</option>
+              <option value="Согласование">Согласование</option>
+              <option value="В работе">В работе</option>
+              <option value="Выдано">Выдано</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Имя клиента</label>
+            <input id="orderClient" type="text" placeholder="Алексей"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Контакт (@tg / телефон)</label>
+            <input id="orderContact" type="text" placeholder="@alex_notebook"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">Описание неисправности и работ</label>
+          <textarea id="orderDesc" rows="2" placeholder="Восстановление цепей питания и шины SMBus после залития..."
+            class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-[11px] text-slate-400 mb-1">Приватная заметка мастера</label>
+          <input id="orderNote" type="text" placeholder="Залитие в районе разъёма АКБ, подгнил резистор..."
+            class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+        </div>
+
+        <!-- Photo Upload Section -->
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-slate-200">📷 Фотографии к заказу</span>
+            <label class="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white cursor-pointer">
+              + Загрузить фото
+              <input id="orderPhotoInput" type="file" accept="image/*" multiple class="hidden" />
+            </label>
+          </div>
+          <p class="text-[11px] text-slate-400">Фото платы, залития, замеров или выдачи (автоматически сжимаются для экономии памяти)</p>
+          <div id="orderPhotosGrid" class="grid grid-cols-4 gap-2"></div>
+        </div>
+
+        <!-- Section 1: Equipment / Parts for Estimate -->
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-indigo-300">1. Оборудование и запчасти (в смету)</span>
+            <button id="addOrderPartRowBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#182032] hover:bg-slate-800 text-xs font-semibold text-indigo-300">
+              + Позиция
+            </button>
+          </div>
+          <div id="orderPartsEditor" class="space-y-2"></div>
+        </div>
+
+        <!-- Section 2: Works for Estimate -->
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-emerald-300">2. Работы и услуги (в смету)</span>
+            <button id="addOrderWorkRowBtn" type="button" class="px-2.5 py-1 rounded-lg bg-[#182032] hover:bg-slate-800 text-xs font-semibold text-emerald-300">
+              + Работа
+            </button>
+          </div>
+          <div id="orderWorksEditor" class="space-y-2"></div>
+        </div>
+
+        <!-- Discount Block -->
+        <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-rose-300">Скидка по заказу</span>
+            <span id="orderDiscountPreview" class="text-xs font-mono text-rose-400">-0 ₽</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Значение</label>
+              <input id="orderDiscountVal" type="number" min="0" step="any" value="0"
+                class="w-full bg-[#121826] border border-slate-800 rounded-lg px-2.5 py-1.5 text-sm font-mono outline-none focus:border-indigo-500" />
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Тип</label>
+              <select id="orderDiscountType"
+                class="w-full bg-[#121826] border border-slate-800 rounded-lg px-2.5 py-1.5 text-sm outline-none focus:border-indigo-500">
+                <option value="percent">Проценты (%)</option>
+                <option value="fixed">Фиксированная (₽)</option>
+              </select>
+            </div>
+          </div>
+          <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input id="orderDiscountLaborOnly" type="checkbox" checked class="rounded accent-indigo-500" />
+            Применять скидку только к разделу «2. Работы»
+          </label>
+        </div>
+
+        <div class="flex items-center justify-between bg-[#0b0f19] border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs font-mono">
+          <span>Итого по смете: <strong id="orderTotalPreview" class="text-white text-sm">0 ₽</strong></span>
+          <span>Прибыль: <strong id="orderProfitPreview" class="text-emerald-400 text-sm">0 ₽</strong></span>
+        </div>
+
+        <button type="submit"
+          class="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white">
+          Сохранить заказ
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: CLASSIC ESTIMATE VIEW ("Базовая смета" like Photo 1) -->
+  <div id="estimateModal" class="fixed inset-0 bg-black/80 hidden items-start justify-center p-3 z-50 overflow-y-auto">
+    <div class="bg-[#121826] border border-slate-800 rounded-2xl w-full max-w-2xl p-4 space-y-3 my-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="font-bold text-base">Базовая смета по заказу</h3>
+        <div class="flex items-center gap-2">
+          <button id="copyEstimateTextBtn" type="button" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white">
+            Копировать текст
+          </button>
+          <button onclick="window.print()" type="button" class="px-3 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 text-xs font-semibold">
+            Печать / PDF
+          </button>
+          <button id="closeEstimateModalBtn" type="button" class="text-slate-400 hover:text-white text-lg px-1.5">✕</button>
+        </div>
+      </div>
+
+      <div id="estimatePrintArea" class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 overflow-x-auto">
+        <div id="estimateMetaHeader" class="mb-2.5 text-xs text-slate-300 space-y-0.5"></div>
+        <table class="estimate-table font-mono">
+          <thead>
+            <tr>
+              <th colspan="5" class="text-center font-bold text-sm py-2 bg-slate-800/60">Базовая смета</th>
+            </tr>
+            <tr>
+              <th colspan="5" class="text-center font-bold bg-slate-800/30">1. Оборудование и комплектующие</th>
+            </tr>
+            <tr class="bg-slate-900/80">
+              <th class="w-12 text-center">№№</th>
+              <th class="text-left">Наименование</th>
+              <th class="w-16 text-right">Кол-во</th>
+              <th class="w-24 text-right">Цена</th>
+              <th class="w-28 text-right">Стоимость</th>
+            </tr>
+          </thead>
+          <tbody id="estimatePartsBody"></tbody>
+          <thead>
+            <tr>
+              <th colspan="5" class="text-center font-bold bg-slate-800/30">2. Работы</th>
+            </tr>
+            <tr class="bg-slate-900/80">
+              <th class="w-12 text-center">№№</th>
+              <th class="text-left">Наименование</th>
+              <th class="w-16 text-right">Кол-во</th>
+              <th class="w-24 text-right">Цена</th>
+              <th class="w-28 text-right">Стоимость</th>
+            </tr>
+          </thead>
+          <tbody id="estimateWorksBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 3: PICK WORK FROM PRICE LIST (Adds hours, doesn't replace!) -->
+  <div id="pricePickerModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#121826] border border-slate-800 rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">Добавить работу из прайса</h3>
+          <p class="text-[11px] text-slate-400">Нормо-часы прибавятся к текущему времени и применится сложность</p>
+        </div>
+        <button id="closePricePickerBtn" type="button" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <div id="pricePickerList" class="space-y-2 max-h-80 overflow-y-auto"></div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: ADD / EDIT CUSTOM WORK & COMPLEXITY -->
+  <div id="customWorkModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#121826] border border-slate-800 rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 id="customWorkModalTitle" class="font-bold text-base">Добавить вид работы и сложность</h3>
+        <button id="closeCustomWorkModalBtn" type="button" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <form id="customWorkForm" class="space-y-3">
+        <input type="hidden" id="cwId" />
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Название работы *</label>
+          <input id="cwName" type="text" required placeholder="Например: Восстановление цепей после залития / BGA пайка"
+            class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Базовое время (минут)</label>
+            <input id="cwMinutes" type="number" min="0" step="5" value="60"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Коэффициент сложности (×)</label>
+            <input id="cwMultiplier" type="number" min="0.1" max="10" step="0.1" value="1.3"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <button type="submit"
+          class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white">
+          Сохранить в прайс и список сложности
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: ADD PART IN CALCULATOR -->
+  <div id="calcPartModal" class="fixed inset-0 bg-black/80 hidden items-center justify-center p-4 z-50">
+    <div class="bg-[#121826] border border-slate-800 rounded-2xl w-full max-w-md p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-bold text-base">Добавить запчасть в расчёт</h3>
+        <button id="closeCalcPartModalBtn" type="button" class="text-slate-400 hover:text-white text-lg px-2">✕</button>
+      </div>
+      <form id="calcPartForm" class="space-y-3">
+        <div>
+          <label class="block text-xs text-slate-400 mb-1">Наименование *</label>
+          <input id="cpName" type="text" required placeholder="ШИМ-контроллер BQ24780S"
+            class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm outline-none focus:border-indigo-500" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Кол-во</label>
+            <input id="cpQty" type="number" min="1" value="1"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Закупка (₽)</label>
+            <input id="cpBuy" type="number" min="0" value="400"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+          <div>
+            <label class="block text-xs text-slate-400 mb-1">Клиенту (₽)</label>
+            <input id="cpSell" type="number" min="0" value="900"
+              class="w-full bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-sm font-mono outline-none focus:border-indigo-500" />
+          </div>
+        </div>
+        <button type="submit"
+          class="w-full py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-semibold text-sm text-white">
+          Добавить позицию
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 6: FULLSCREEN PHOTO LIGHTBOX -->
+  <div id="photoLightbox" class="fixed inset-0 bg-black/90 hidden items-center justify-center p-4 z-50" onclick="this.classList.add('hidden'); this.classList.remove('flex');">
+    <img id="lightboxImg" src="" alt="Фото заказа" class="max-w-full max-h-[88vh] rounded-xl object-contain" />
+  </div>
+
+  <!-- Bottom Navigation -->
+  <nav class="fixed bottom-0 inset-x-0 bg-[#121826]/95 backdrop-blur border-t border-slate-800 z-40">
+    <div class="max-w-xl mx-auto grid grid-cols-4 text-center py-2 text-xs">
+      <button data-tab="orders" type="button" class="nav-btn py-1.5 text-indigo-400 font-semibold">Заказы</button>
+      <button data-tab="calc" type="button" class="nav-btn py-1.5 text-slate-400 hover:text-slate-200">Расчёт</button>
+      <button data-tab="rate" type="button" class="nav-btn py-1.5 text-slate-400 hover:text-slate-200">Нормо-час</button>
+      <button data-tab="backup" type="button" class="nav-btn py-1.5 text-slate-400 hover:text-slate-200">Прайс/Бэкап</button>
+    </div>
+  </nav>
+
+  <script>
+    const STORAGE_KEY = 'servicecalc_crm_v2';
+    const STATUSES = ['Все', 'Диагностика', 'Согласование', 'В работе', 'Выдано'];
+
+    const defaultState = {
+      rate: 2500,
+      activeFilter: 'Все',
+      search: '',
+      workPresets: [
+        { id: 'wp-1', name: 'Стандартный ремонт / модульная замена', minutes: 60, multiplier: 1.0 },
+        { id: 'wp-2', name: 'Диагностика материнской платы с замерами', minutes: 45, multiplier: 1.1 },
+        { id: 'wp-3', name: 'Восстановление цепей питания после залития', minutes: 120, multiplier: 1.4 },
+        { id: 'wp-4', name: 'Пайка SMD / ШИМ-контроллера / разъёма', minutes: 90, multiplier: 1.3 },
+        { id: 'wp-5', name: 'Прошивка SPI BIOS / чистка ME-региона', minutes: 60, multiplier: 1.2 },
+        { id: 'wp-6', name: 'Сложный BGA-ремонт / восстановление дорожек', minutes: 180, multiplier: 1.6 }
+      ],
+      orders: [
+        {
+          id: 'ord-demo-1',
+          device: 'DEXP Atlas (плата EM-IDL819_S_V1.0)',
+          client: 'Алексей',
+          contact: '@alex_notebook',
+          status: 'В работе',
+          desc: 'Восстановление цепей питания и шины SMBus после залития, замена ШИМ-контроллера заряда, чистка и замена термоинтерфейса.',
+          note: 'Залитие в районе разъёма АКБ и чарджера, подгнил резистор на SMBus. Клиент ждёт звонка вечером.',
+          partsItems: [
+            { name: 'ШИМ-контроллер заряда + обвязка SMD', qty: 1, buyPrice: 650, price: 1400 },
+            { name: 'Термопаста и термопрокладки', qty: 1, buyPrice: 200, price: 500 }
+          ],
+          workItems: [
+            { name: 'Диагностика платы и шины SMBus', qty: 1, price: 1500 },
+            { name: 'Восстановление цепей питания после залития (×1.4)', qty: 1, price: 6100 }
+          ],
+          photos: [],
+          discountVal: 0,
+          discountType: 'percent',
+          discountLaborOnly: true,
+          date: '09.12.2026'
+        }
+      ]
+    };
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('servicecalc_crm_v1');
+        if (!raw) return structuredClone(defaultState);
+        const parsed = JSON.parse(raw);
+        const migratedOrders = Array.isArray(parsed.orders)
+          ? parsed.orders.map(o => ({
+              ...o,
+              partsItems: Array.isArray(o.partsItems)
+                ? o.partsItems
+                : (Number(o.parts) > 0 ? [{ name: 'Комплектующие и расходники', qty: 1, buyPrice: Number(o.parts) || 0, price: Number(o.parts) || 0 }] : []),
+              workItems: Array.isArray(o.workItems)
+                ? o.workItems
+                : (Number(o.labor) > 0 ? [{ name: 'Работы по ремонту', qty: 1, price: Number(o.labor) || 0 }] : []),
+              photos: Array.isArray(o.photos) ? o.photos : []
+            }))
+          : structuredClone(defaultState.orders);
+
+        return {
+          ...structuredClone(defaultState),
+          ...parsed,
+          workPresets: Array.isArray(parsed.workPresets) && parsed.workPresets.length
+            ? parsed.workPresets
+            : structuredClone(defaultState.workPresets),
+          orders: migratedOrders
+        };
+      } catch {
+        return structuredClone(defaultState);
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {
+        alert('Хранилище браузера заполнено. Удалите лишние фото или скачайте JSON-бэкап.');
+      }
+    }
+
+    function formatRub(num) {
+      return `${Math.round(Number(num) || 0).toLocaleString('ru-RU')} ₽`;
+    }
+
+    function formatRubExact(num) {
+      return `${(Number(num) || 0).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}р.`;
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;');
+    }
+
+    function computeOrderTotals(order) {
+      const partsItems = Array.isArray(order.partsItems) ? order.partsItems : [];
+      const workItems = Array.isArray(order.workItems) ? order.workItems : [];
+
+      const partsTotal = partsItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
+      const partsBuyTotal = partsItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.buyPrice) || 0), 0);
+      const worksTotal = workItems.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.price) || 0), 0);
+
+      const subtotal = partsTotal + worksTotal;
+      const base = order.discountLaborOnly ? worksTotal : subtotal;
+      const dv = Math.max(0, Number(order.discountVal) || 0);
+
+      let discountAmount = 0;
+      if (dv > 0 && base > 0) {
+        discountAmount = order.discountType === 'percent'
+          ? (base * Math.min(100, dv)) / 100
+          : Math.min(base, dv);
+      }
+      discountAmount = Math.round(discountAmount);
+
+      const total = Math.max(0, Math.round(subtotal - discountAmount));
+      const profit = Math.round(total - partsBuyTotal);
+
+      return {
+        partsTotal: Math.round(partsTotal),
+        partsBuyTotal: Math.round(partsBuyTotal),
+        worksTotal: Math.round(worksTotal),
+        subtotal: Math.round(subtotal),
+        discountAmount,
+        total,
+        profit
+      };
+    }
+
+    /* ================= RENDER ORDERS & KPI ================= */
+    function renderStats() {
+      let issuedRev = 0;
+      let issuedProfit = 0;
+      let pipelineTotal = 0;
+      let activeCount = 0;
+
+      for (const o of state.orders) {
+        const calc = computeOrderTotals(o);
+        if (o.status === 'Выдано') {
+          issuedRev += calc.total;
+          issuedProfit += calc.profit;
+        } else {
+          pipelineTotal += calc.total;
+          activeCount += 1;
+        }
+      }
+
+      document.getElementById('headerRate').textContent = `${Number(state.rate || 0).toLocaleString('ru-RU')} ₽/ч`;
+      document.getElementById('calcRateBadge').textContent = `Ставка: ${Number(state.rate || 0).toLocaleString('ru-RU')} ₽/ч`;
+      document.getElementById('statRevenue').textContent = formatRub(issuedRev);
+      document.getElementById('statProfit').textContent = formatRub(issuedProfit);
+      document.getElementById('statPipeline').textContent = formatRub(pipelineTotal);
+      document.getElementById('statActive').textContent = String(activeCount);
+    }
+
+    function renderFilters() {
+      const wrap = document.getElementById('statusFilters');
+      wrap.innerHTML = '';
+      for (const st of STATUSES) {
+        const count = st === 'Все' ? state.orders.length : state.orders.filter(o => o.status === st).length;
+        const active = state.activeFilter === st;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = `${st} (${count})`;
+        btn.className = `px-3 py-1.5 rounded-xl whitespace-nowrap border transition ${
+          active
+            ? 'bg-indigo-600 border-indigo-500 text-white font-semibold'
+            : 'bg-[#121826] border-slate-800 text-slate-300 hover:bg-slate-800'
+        }`;
+        btn.onclick = () => {
+          state.activeFilter = st;
+          saveState();
+          renderOrders();
+        };
+        wrap.appendChild(btn);
+      }
+    }
+
+    function openLightbox(src) {
+      document.getElementById('lightboxImg').src = src;
+      const lb = document.getElementById('photoLightbox');
+      lb.classList.remove('hidden');
+      lb.classList.add('flex');
+    }
+
+    function renderOrders() {
+      renderStats();
+      renderFilters();
+
+      const q = state.search.trim().toLowerCase();
+      const filtered = state.orders.filter(o => {
+        const statusOk = state.activeFilter === 'Все' || o.status === state.activeFilter;
+        const hay = `${o.device} ${o.client} ${o.contact} ${o.desc} ${o.note}`.toLowerCase();
+        return statusOk && (!q || hay.includes(q));
+      });
+
+      const list = document.getElementById('ordersList');
+      if (!filtered.length) {
+        list.innerHTML = `<div class="bg-[#121826] border border-slate-800 rounded-2xl p-6 text-center text-sm text-slate-400">Заказов не найдено</div>`;
+        return;
+      }
+
+      list.innerHTML = filtered.map(o => {
+        const calc = computeOrderTotals(o);
+        const photosHtml = (o.photos && o.photos.length)
+          ? `<div class="flex gap-2 overflow-x-auto no-scrollbar pt-1">
+              ${o.photos.map(src => `<img src="${src}" onclick="openLightbox('${src}')" class="w-14 h-14 rounded-xl object-cover border border-slate-700 cursor-pointer shrink-0" />`).join('')}
+            </div>`
+          : '';
+
+        const discountBadge = calc.discountAmount > 0
+          ? `<span class="text-[11px] font-mono px-2 py-0.5 rounded-lg bg-rose-500/15 text-rose-300 border border-rose-500/30">-${formatRub(calc.discountAmount)}</span>`
+          : '';
+
+        return `
+          <article class="bg-[#121826] border border-slate-800/90 rounded-2xl p-4 space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="font-bold text-sm text-white">${escapeHtml(o.device)}</h3>
+                <p class="text-xs text-slate-400 mt-0.5">👤 ${escapeHtml(o.client || 'Клиент')} ${o.contact ? '• ' + escapeHtml(o.contact) : ''}</p>
+              </div>
+              <select data-id="${o.id}" class="status-select bg-[#182032] border border-slate-700 rounded-xl px-2.5 py-1 text-xs font-medium outline-none">
+                ${['Диагностика', 'Согласование', 'В работе', 'Выдано'].map(s =>
+                  `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`
+                ).join('')}
+              </select>
+            </div>
+
+            ${o.desc ? `<p class="text-xs text-slate-300 leading-relaxed">${escapeHtml(o.desc)}</p>` : ''}
+            ${o.note ? `<div class="text-xs bg-amber-500/10 border border-amber-500/25 text-amber-200 rounded-xl px-3 py-2">🔒 ${escapeHtml(o.note)}</div>` : ''}
+            ${photosHtml}
+
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+              <div class="font-mono">
+                <div class="flex items-center gap-1.5">
+                  ${calc.discountAmount > 0 ? `<span class="text-xs line-through text-slate-500">${formatRub(calc.subtotal)}</span>` : ''}
+                  <span class="font-bold text-base text-emerald-400">${formatRub(calc.total)}</span>
+                  ${discountBadge}
+                </div>
+                <div class="text-[11px] text-slate-400">Прибыль: ${formatRub(calc.profit)} • ${escapeHtml(o.date || '')}</div>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button type="button" data-edit="${o.id}" class="edit-btn px-3 py-1.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/30 text-indigo-300 text-xs font-semibold">Открыть</button>
+                <button type="button" data-est="${o.id}" class="est-btn px-3 py-1.5 rounded-xl bg-[#182032] hover:bg-slate-800 border border-slate-700 text-xs font-semibold">Смета</button>
+                <button type="button" data-del="${o.id}" class="del-btn px-2 py-1.5 rounded-xl text-slate-400 hover:text-rose-400 text-xs">✕</button>
+              </div>
+            </div>
+          </article>
+        `;
+      }).join('');
+
+      list.querySelectorAll('.status-select').forEach(sel => {
+        sel.onchange = () => {
+          const item = state.orders.find(x => x.id === sel.dataset.id);
+          if (item) {
+            item.status = sel.value;
+            saveState();
+            renderOrders();
+          }
+        };
+      });
+      list.querySelectorAll('.edit-btn').forEach(btn => {
+        btn.onclick = () => openOrderModal(state.orders.find(x => x.id === btn.dataset.edit));
+      });
+      list.querySelectorAll('.est-btn').forEach(btn => {
+        btn.onclick = () => openEstimateModal(state.orders.find(x => x.id === btn.dataset.est));
+      });
+      list.querySelectorAll('.del-btn').forEach(btn => {
+        btn.onclick = () => {
+          if (confirm('Удалить этот заказ?')) {
+            state.orders = state.orders.filter(x => x.id !== btn.dataset.del);
+            saveState();
+            renderOrders();
+          }
+        };
+      });
+    }
+
+    /* ================= CLASSIC ESTIMATE MODAL ("Базовая смета" like Photo 1) ================= */
+    let currentEstimateText = '';
+
+    function openEstimateModal(order) {
+      if (!order) return;
+      const calc = computeOrderTotals(order);
+      const parts = order.partsItems || [];
+      const works = order.workItems || [];
+
+      document.getElementById('estimateMetaHeader').innerHTML = `
+        <div><strong>Заказ:</strong> ${escapeHtml(order.device)} • <strong>Клиент:</strong> ${escapeHtml(order.client || '—')} ${escapeHtml(order.contact || '')}</div>
+        <div><strong>Дата:</strong> ${escapeHtml(order.date || new Date().toLocaleDateString('ru-RU'))}</div>
+      `;
+
+      const partsRows = parts.length
+        ? parts.map((p, idx) => {
+            const qty = Number(p.qty) || 0;
+            const price = Number(p.price) || 0;
+            const sum = qty * price;
+            return `
+              <tr>
+                <td class="text-center">1.${idx + 1}</td>
+                <td>${escapeHtml(p.name)}</td>
+                <td class="text-right">${qty}</td>
+                <td class="text-right">${formatRubExact(price)}</td>
+                <td class="text-right">${formatRubExact(sum)}</td>
+              </tr>
+            `;
+          }).join('')
+        : `<tr><td class="text-center">1.1</td><td class="text-slate-400">Оборудование / запчасти не требуются</td><td class="text-right">0</td><td class="text-right">0,00р.</td><td class="text-right">0,00р.</td></tr>`;
+
+      document.getElementById('estimatePartsBody').innerHTML = `
+        ${partsRows}
+        <tr class="font-bold bg-slate-800/40">
+          <td colspan="4" class="text-right">Итого по п.1:</td>
+          <td class="text-right">${formatRubExact(calc.partsTotal)}</td>
+        </tr>
+      `;
+
+      const worksRows = works.length
+        ? works.map((w, idx) => {
+            const qty = Number(w.qty) || 0;
+            const price = Number(w.price) || 0;
+            const sum = qty * price;
+            return `
+              <tr>
+                <td class="text-center">2.${idx + 1}</td>
+                <td>${escapeHtml(w.name)}</td>
+                <td class="text-right">${qty}</td>
+                <td class="text-right">${formatRubExact(price)}</td>
+                <td class="text-right">${formatRubExact(sum)}</td>
+              </tr>
+            `;
+          }).join('')
+        : `<tr><td class="text-center">2.1</td><td class="text-slate-400">Работы не указаны</td><td class="text-right">0</td><td class="text-right">0,00р.</td><td class="text-right">0,00р.</td></tr>`;
+
+      const discountRow = calc.discountAmount > 0
+        ? `<tr class="font-bold text-rose-300">
+            <td colspan="4" class="text-right">Скидка${order.discountLaborOnly ? ' (на работы)' : ''}:</td>
+            <td class="text-right">-${formatRubExact(calc.discountAmount)}</td>
+          </tr>`
+        : '';
+
+      document.getElementById('estimateWorksBody').innerHTML = `
+        ${worksRows}
+        <tr class="font-bold bg-slate-800/40">
+          <td colspan="4" class="text-right">Итого по п.2:</td>
+          <td class="text-right">${formatRubExact(calc.worksTotal)}</td>
+        </tr>
+        ${discountRow}
+        <tr class="font-bold text-sm bg-indigo-950/50">
+          <td colspan="4" class="text-right">Итого по смете:</td>
+          <td class="text-right">${formatRubExact(calc.total)}</td>
+        </tr>
+      `;
+
+      // Prepare plain text for Telegram clipboard
+      const lines = [
+        `БАЗОВАЯ СМЕТА — ${order.device}`,
+        `1. Оборудование и запчасти:`,
+        ...parts.map((p, i) => `1.${i + 1} ${p.name} — ${p.qty} × ${p.price} ₽ = ${p.qty * p.price} ₽`),
+        `Итого по п.1: ${calc.partsTotal} ₽`,
+        ``,
+        `2. Работы:`,
+        ...works.map((w, i) => `2.${i + 1} ${w.name} — ${w.qty} × ${w.price} ₽ = ${w.qty * w.price} ₽`),
+        `Итого по п.2: ${calc.worksTotal} ₽`,
+        ...(calc.discountAmount > 0 ? [`Скидка: -${calc.discountAmount} ₽`] : []),
+        `ИТОГО ПО СМЕТЕ: ${calc.total} ₽`
+      ];
+      currentEstimateText = lines.join('
+');
+
+      const em = document.getElementById('estimateModal');
+      em.classList.remove('hidden');
+      em.classList.add('flex');
+    }
+
+    document.getElementById('closeEstimateModalBtn').onclick = () => {
+      document.getElementById('estimateModal').classList.add('hidden');
+      document.getElementById('estimateModal').classList.remove('flex');
+    };
+
+    document.getElementById('copyEstimateTextBtn').onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(currentEstimateText);
+        alert('Смета скопирована в буфер обмена!');
+      } catch {
+        alert(currentEstimateText);
+      }
+    };
+
+    /* ================= ORDER MODAL (Photos + Estimate Rows + Discount) ================= */
+    let draftParts = [];
+    let draftWorks = [];
+    let draftPhotos = [];
+
+    function renderOrderDraftEditors() {
+      const pWrap = document.getElementById('orderPartsEditor');
+      pWrap.innerHTML = draftParts.map((p, idx) => `
+        <div class="grid grid-cols-12 gap-1.5 items-center bg-[#121826] p-2 rounded-lg border border-slate-800">
+          <input data-pidx="${idx}" data-field="name" type="text" value="${escapeHtml(p.name)}" placeholder="Наименование"
+            class="op-inp col-span-5 bg-[#0b0f19] border border-slate-800 rounded px-2 py-1 text-xs outline-none" />
+          <input data-pidx="${idx}" data-field="qty" type="number" min="1" value="${p.qty}" title="Кол-во"
+            class="op-inp col-span-2 bg-[#0b0f19] border border-slate-800 rounded px-1.5 py-1 text-xs font-mono text-center outline-none" />
+          <input data-pidx="${idx}" data-field="buyPrice" type="number" min="0" value="${p.buyPrice}" title="Закупка"
+            class="op-inp col-span-2 bg-[#0b0f19] border border-slate-800 rounded px-1.5 py-1 text-xs font-mono text-amber-300 outline-none" />
+          <input data-pidx="${idx}" data-field="price" type="number" min="0" value="${p.price}" title="Цена клиенту"
+            class="op-inp col-span-2 bg-[#0b0f19] border border-slate-800 rounded px-1.5 py-1 text-xs font-mono text-emerald-300 outline-none" />
+          <button type="button" data-delp="${idx}" class="col-span-1 text-rose-400 text-xs text-center">✕</button>
+        </div>
+      `).join('') || `<div class="text-[11px] text-slate-500">Нет позиций оборудования/запчастей</div>`;
+
+      pWrap.querySelectorAll('.op-inp').forEach(inp => {
+        inp.oninput = () => {
+          const idx = Number(inp.dataset.pidx);
+          const f = inp.dataset.field;
+          draftParts[idx][f] = f === 'name' ? inp.value : (Number(inp.value) || 0);
+          updateOrderModalPreview();
+        };
+      });
+      pWrap.querySelectorAll('[data-delp]').forEach(btn => {
+        btn.onclick = () => {
+          draftParts.splice(Number(btn.dataset.delp), 1);
+          renderOrderDraftEditors();
+        };
+      });
+
+      const wWrap = document.getElementById('orderWorksEditor');
+      wWrap.innerHTML = draftWorks.map((w, idx) => `
+        <div class="grid grid-cols-12 gap-1.5 items-center bg-[#121826] p-2 rounded-lg border border-slate-800">
+          <input data-widx="${idx}" data-field="name" type="text" value="${escapeHtml(w.name)}" placeholder="Наименование работы"
+            class="ow-inp col-span-7 bg-[#0b0f19] border border-slate-800 rounded px-2 py-1 text-xs outline-none" />
+          <input data-widx="${idx}" data-field="qty" type="number" min="1" value="${w.qty}" title="Кол-во"
+            class="ow-inp col-span-2 bg-[#0b0f19] border border-slate-800 rounded px-1.5 py-1 text-xs font-mono text-center outline-none" />
+          <input data-widx="${idx}" data-field="price" type="number" min="0" value="${w.price}" title="Цена"
+            class="ow-inp col-span-2 bg-[#0b0f19] border border-slate-800 rounded px-1.5 py-1 text-xs font-mono text-emerald-300 outline-none" />
+          <button type="button" data-delw="${idx}" class="col-span-1 text-rose-400 text-xs text-center">✕</button>
+        </div>
+      `).join('') || `<div class="text-[11px] text-slate-500">Нет позиций работ</div>`;
+
+      wWrap.querySelectorAll('.ow-inp').forEach(inp => {
+        inp.oninput = () => {
+          const idx = Number(inp.dataset.widx);
+          const f = inp.dataset.field;
+          draftWorks[idx][f] = f === 'name' ? inp.value : (Number(inp.value) || 0);
+          updateOrderModalPreview();
+        };
+      });
+      wWrap.querySelectorAll('[data-delw]').forEach(btn => {
+        btn.onclick = () => {
+          draftWorks.splice(Number(btn.dataset.delw), 1);
+          renderOrderDraftEditors();
+        };
+      });
+
+      // Photos grid
+      const phWrap = document.getElementById('orderPhotosGrid');
+      phWrap.innerHTML = draftPhotos.map((src, idx) => `
+        <div class="relative group aspect-square rounded-lg overflow-hidden border border-slate-700">
+          <img src="${src}" onclick="openLightbox('${src}')" class="w-full h-full object-cover cursor-pointer" />
+          <button type="button" data-delph="${idx}"
+            class="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-rose-400 text-xs flex items-center justify-center">✕</button>
+        </div>
+      `).join('');
+
+      phWrap.querySelectorAll('[data-delph]').forEach(btn => {
+        btn.onclick = () => {
+          draftPhotos.splice(Number(btn.dataset.delph), 1);
+          renderOrderDraftEditors();
+        };
+      });
+
+      updateOrderModalPreview();
+    }
+
+    function updateOrderModalPreview() {
+      const calc = computeOrderTotals({
+        partsItems: draftParts,
+        workItems: draftWorks,
+        discountVal: document.getElementById('orderDiscountVal').value,
+        discountType: document.getElementById('orderDiscountType').value,
+        discountLaborOnly: document.getElementById('orderDiscountLaborOnly').checked
+      });
+      document.getElementById('orderDiscountPreview').textContent = `-${formatRub(calc.discountAmount)}`;
+      document.getElementById('orderTotalPreview').textContent = formatRub(calc.total);
+      document.getElementById('orderProfitPreview').textContent = formatRub(calc.profit);
+    }
+
+    function openOrderModal(order = null, prefill = null) {
+      document.getElementById('modalTitle').textContent = order ? 'Редактировать заказ' : 'Новый заказ';
+      document.getElementById('orderId').value = order?.id || '';
+      document.getElementById('orderDevice').value = order?.device || prefill?.device || '';
+      document.getElementById('orderStatus').value = order?.status || 'Диагностика';
+      document.getElementById('orderClient').value = order?.client || '';
+      document.getElementById('orderContact').value = order?.contact || '';
+      document.getElementById('orderDesc').value = order?.desc || prefill?.desc || '';
+      document.getElementById('orderNote').value = order?.note || '';
+      document.getElementById('orderDiscountVal').value = order?.discountVal ?? prefill?.discountVal ?? 0;
+      document.getElementById('orderDiscountType').value = order?.discountType || prefill?.discountType || 'percent';
+      document.getElementById('orderDiscountLaborOnly').checked = order?.discountLaborOnly ?? prefill?.discountLaborOnly ?? true;
+
+      draftParts = structuredClone(order?.partsItems || prefill?.partsItems || []);
+      draftWorks = structuredClone(order?.workItems || prefill?.workItems || [{ name: 'Диагностика и ремонт', qty: 1, price: state.rate }]);
+      draftPhotos = structuredClone(order?.photos || []);
+
+      renderOrderDraftEditors();
+      const om = document.getElementById('orderModal');
+      om.classList.remove('hidden');
+      om.classList.add('flex');
+    }
+
+    document.getElementById('closeOrderModalBtn').onclick = () => {
+      document.getElementById('orderModal').classList.add('hidden');
+      document.getElementById('orderModal').classList.remove('flex');
+    };
+
+    document.getElementById('openNewOrderBtn').onclick = () => openOrderModal(null);
+    document.getElementById('addOrderPartRowBtn').onclick = () => {
+      draftParts.push({ name: 'Запчасть / компонент', qty: 1, buyPrice: 0, price: 500 });
+      renderOrderDraftEditors();
+    };
+    document.getElementById('addOrderWorkRowBtn').onclick = () => {
+      draftWorks.push({ name: 'Ремонтные работы', qty: 1, price: state.rate });
+      renderOrderDraftEditors();
+    };
+
+    ['orderDiscountVal', 'orderDiscountType', 'orderDiscountLaborOnly'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateOrderModalPreview);
+      document.getElementById(id).addEventListener('change', updateOrderModalPreview);
+    });
+
+    // Compress and attach photos to order
+    function compressImageFile(file, maxSide = 900, quality = 0.72) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = (ev) => {
+          const img = new Image();
+          img.onload = () => {
+            let w = img.width;
+            let h = img.height;
+            if (w > maxSide || h > maxSide) {
+              if (w > h) {
+                h = Math.round((h * maxSide) / w);
+                w = maxSide;
+              } else {
+                w = Math.round((w * maxSide) / h);
+                h = maxSide;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', quality));
+          };
+          img.src = ev.target.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    document.getElementById('orderPhotoInput').onchange = async (e) => {
+      const files = Array.from(e.target.files || []);
+      for (const f of files) {
+        const compressed = await compressImageFile(f);
+        draftPhotos.push(compressed);
+      }
+      e.target.value = '';
+      renderOrderDraftEditors();
+    };
+
+    document.getElementById('orderForm').onsubmit = (e) => {
+      e.preventDefault();
+      const id = document.getElementById('orderId').value || `ord-${Date.now()}`;
+      const existing = state.orders.find(x => x.id === id);
+      const record = {
+        id,
+        device: document.getElementById('orderDevice').value.trim(),
+        status: document.getElementById('orderStatus').value,
+        client: document.getElementById('orderClient').value.trim(),
+        contact: document.getElementById('orderContact').value.trim(),
+        desc: document.getElementById('orderDesc').value.trim(),
+        note: document.getElementById('orderNote').value.trim(),
+        partsItems: draftParts.filter(p => p.name.trim()),
+        workItems: draftWorks.filter(w => w.name.trim()),
+        photos: draftPhotos,
+        discountVal: Number(document.getElementById('orderDiscountVal').value) || 0,
+        discountType: document.getElementById('orderDiscountType').value,
+        discountLaborOnly: document.getElementById('orderDiscountLaborOnly').checked,
+        date: existing?.date || new Date().toLocaleDateString('ru-RU')
+      };
+
+      const idx = state.orders.findIndex(x => x.id === id);
+      if (idx >= 0) state.orders[idx] = record;
+      else state.orders.unshift(record);
+
+      saveState();
+      document.getElementById('orderModal').classList.add('hidden');
+      document.getElementById('orderModal').classList.remove('flex');
+      renderOrders();
+    };
+
+    /* ================= CALCULATOR TAB (Additive hours + Complexity + Parts + Discounts) ================= */
+    let calcParts = [];
+    let calcAddedWorks = []; // tracks works pulled from price list so estimate gets itemized rows
+
+    function renderComplexityDropdown() {
+      const sel = document.getElementById('calcComplexitySelect');
+      const prev = sel.value;
+      sel.innerHTML = state.workPresets.map(wp =>
+        `<option value="${wp.id}" data-mult="${wp.multiplier}">×${Number(wp.multiplier).toFixed(1)} — ${escapeHtml(wp.name)}</option>`
+      ).join('');
+      if (prev && state.workPresets.some(w => w.id === prev)) {
+        sel.value = prev;
+      }
+      updateCalcSummary();
+    }
+
+    function addMinutesToCalc(mins) {
+      const inp = document.getElementById('calcMinutes');
+      const current = Math.max(0, Number(inp.value) || 0);
+      inp.value = current + Math.max(0, Number(mins) || 0);
+      updateCalcSummary();
+    }
+
+    document.querySelectorAll('.add-min-btn').forEach(btn => {
+      btn.onclick = () => addMinutesToCalc(Number(btn.dataset.addMin));
+    });
+
+    document.getElementById('clearMinutesBtn').onclick = () => {
+      document.getElementById('calcMinutes').value = 0;
+      calcAddedWorks = [];
+      renderCalcAddedWorks();
+      updateCalcSummary();
+    };
+
+    function renderCalcAddedWorks() {
+      const wrap = document.getElementById('calcAddedWorksList');
+      if (!calcAddedWorks.length) {
+        wrap.innerHTML = '';
+        return;
+      }
+      wrap.innerHTML = calcAddedWorks.map((w, idx) => `
+        <div class="flex items-center justify-between bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-1.5 text-xs">
+          <span>+ ${escapeHtml(w.name)} (${w.minutes} мин, ×${w.multiplier})</span>
+          <button type="button" data-rmcw="${idx}" class="text-rose-400 px-1">✕</button>
+        </div>
+      `).join('');
+      wrap.querySelectorAll('[data-rmcw]').forEach(btn => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.rmcw);
+          const removed = calcAddedWorks[idx];
+          if (removed) {
+            const inp = document.getElementById('calcMinutes');
+            inp.value = Math.max(0, (Number(inp.value) || 0) - removed.minutes);
+          }
+          calcAddedWorks.splice(idx, 1);
+          renderCalcAddedWorks();
+          updateCalcSummary();
+        };
+      });
+    }
+
+    function renderCalcPartsList() {
+      const wrap = document.getElementById('calcPartsList');
+      if (!calcParts.length) {
+        wrap.innerHTML = 'Запчасти не добавлены';
+        return;
+      }
+      wrap.innerHTML = `<div class="space-y-1.5 text-left">` + calcParts.map((p, idx) => `
+        <div class="flex items-center justify-between bg-[#0b0f19] border border-slate-800 rounded-xl px-3 py-2 text-xs">
+          <div>
+            <div class="font-semibold text-white">${escapeHtml(p.name)} × ${p.qty}</div>
+            <div class="text-[11px] font-mono text-slate-400">Закупка: ${formatRub(p.buyPrice * p.qty)} • Клиенту: <span class="text-emerald-400">${formatRub(p.price * p.qty)}</span></div>
+          </div>
+          <button type="button" data-delcp="${idx}" class="text-rose-400 px-2">✕</button>
+        </div>
+      `).join('') + `</div>`;
+
+      wrap.querySelectorAll('[data-delcp]').forEach(btn => {
+        btn.onclick = () => {
+          calcParts.splice(Number(btn.dataset.delcp), 1);
+          renderCalcPartsList();
+          updateCalcSummary();
+        };
+      });
+    }
+
+    document.querySelectorAll('.quick-part-btn').forEach(btn => {
+      btn.onclick = () => {
+        calcParts.push({
+          name: btn.dataset.qpart,
+          qty: 1,
+          buyPrice: Number(btn.dataset.buy) || 0,
+          price: Number(btn.dataset.sell) || 0
+        });
+        renderCalcPartsList();
+        updateCalcSummary();
+      };
+    });
+
+    document.getElementById('openAddPartCalcBtn').onclick = () => {
+      document.getElementById('calcPartModal').classList.remove('hidden');
+      document.getElementById('calcPartModal').classList.add('flex');
+    };
+    document.getElementById('closeCalcPartModalBtn').onclick = () => {
+      document.getElementById('calcPartModal').classList.add('hidden');
+      document.getElementById('calcPartModal').classList.remove('flex');
+    };
+    document.getElementById('calcPartForm').onsubmit = (e) => {
+      e.preventDefault();
+      calcParts.push({
+        name: document.getElementById('cpName').value.trim(),
+        qty: Math.max(1, Number(document.getElementById('cpQty').value) || 1),
+        buyPrice: Math.max(0, Number(document.getElementById('cpBuy').value) || 0),
+        price: Math.max(0, Number(document.getElementById('cpSell').value) || 0)
+      });
+      e.target.reset();
+      document.getElementById('cpQty').value = 1;
+      document.getElementById('calcPartModal').classList.add('hidden');
+      document.getElementById('calcPartModal').classList.remove('flex');
+      renderCalcPartsList();
+      updateCalcSummary();
+    };
+
+    function updateCalcSummary() {
+      const mins = Math.max(0, Number(document.getElementById('calcMinutes').value) || 0);
+      const hours = mins / 60;
+      document.getElementById('calcHoursLabel').textContent = `${hours.toFixed(2)} ч`;
+
+      const sel = document.getElementById('calcComplexitySelect');
+      const selectedWp = state.workPresets.find(w => w.id === sel.value) || state.workPresets[0];
+      const mult = Number(selectedWp?.multiplier) || 1.0;
+
+      const laborTotal = Math.round(hours * (Number(state.rate) || 0) * mult);
+      const partsSellTotal = calcParts.reduce((s, p) => s + p.qty * p.price, 0);
+      const partsBuyTotal = calcParts.reduce((s, p) => s + p.qty * p.buyPrice, 0);
+
+      const subtotal = laborTotal + partsSellTotal;
+      const laborOnly = document.getElementById('calcDiscountLaborOnly').checked;
+      const base = laborOnly ? laborTotal : subtotal;
+      const dVal = Math.max(0, Number(document.getElementById('calcDiscountVal').value) || 0);
+      const dType = document.getElementById('calcDiscountType').value;
+
+      let discount = 0;
+      if (dVal > 0 && base > 0) {
+        discount = dType === 'percent' ? (base * Math.min(100, dVal)) / 100 : Math.min(base, dVal);
+      }
+      discount = Math.round(discount);
+
+      const total = Math.max(0, Math.round(subtotal - discount));
+      const profit = Math.round(total - partsBuyTotal);
+
+      document.getElementById('calcSummaryParts').textContent = formatRub(partsSellTotal);
+      document.getElementById('calcSummaryLabor').textContent = formatRub(laborTotal);
+      document.getElementById('calcSummaryDiscount').textContent = `-${formatRub(discount)}`;
+      document.getElementById('calcSummaryTotal').textContent = formatRub(total);
+      document.getElementById('calcSummaryProfit').textContent = formatRub(profit);
+    }
+
+    ['calcMinutes', 'calcComplexitySelect', 'calcDiscountVal', 'calcDiscountType', 'calcDiscountLaborOnly'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateCalcSummary);
+      document.getElementById(id).addEventListener('change', updateCalcSummary);
+    });
+
+    document.querySelectorAll('.dpreset-btn').forEach(btn => {
+      btn.onclick = () => {
+        document.getElementById('calcDiscountType').value = 'percent';
+        document.getElementById('calcDiscountVal').value = btn.dataset.dpreset;
+        updateCalcSummary();
+      };
+    });
+
+    document.getElementById('createOrderFromCalcBtn').onclick = () => {
+      const mins = Math.max(0, Number(document.getElementById('calcMinutes').value) || 0);
+      const hours = mins / 60;
+      const sel = document.getElementById('calcComplexitySelect');
+      const selectedWp = state.workPresets.find(w => w.id === sel.value) || state.workPresets[0];
+      const mult = Number(selectedWp?.multiplier) || 1.0;
+      const laborTotal = Math.round(hours * (Number(state.rate) || 0) * mult);
+
+      const workItems = calcAddedWorks.length
+        ? calcAddedWorks.map(w => ({
+            name: `${w.name} (${w.minutes} мин, ×${w.multiplier})`,
+            qty: 1,
+            price: Math.round((w.minutes / 60) * (Number(state.rate) || 0) * w.multiplier)
+          }))
+        : [{
+            name: `${selectedWp?.name || 'Работы по ремонту'} (${hours.toFixed(2)} ч × ${mult})`,
+            qty: 1,
+            price: laborTotal
+          }];
+
+      openOrderModal(null, {
+        partsItems: structuredClone(calcParts),
+        workItems,
+        discountVal: Number(document.getElementById('calcDiscountVal').value) || 0,
+        discountType: document.getElementById('calcDiscountType').value,
+        discountLaborOnly: document.getElementById('calcDiscountLaborOnly').checked
+      });
+    };
+
+    /* ================= MASTER TIMER ================= */
+    let timerSeconds = 0;
+    let timerInterval = null;
+
+    function formatTimer(sec) {
+      const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    function updateTimerUi() {
+      document.getElementById('timerDisplay').textContent = formatTimer(timerSeconds);
+      document.getElementById('timerMinutesPreview').textContent = `+${Math.ceil(timerSeconds / 60)} мин`;
+    }
+
+    document.getElementById('timerToggleBtn').onclick = () => {
+      const btn = document.getElementById('timerToggleBtn');
+      const dot = document.getElementById('timerDot');
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        btn.textContent = '▶ Старт';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-500';
+      } else {
+        timerInterval = setInterval(() => {
+          timerSeconds += 1;
+          updateTimerUi();
+        }, 1000);
+        btn.textContent = '⏸ Пауза';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-pulse';
+      }
+    };
+
+    document.getElementById('timerResetBtn').onclick = () => {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      timerSeconds = 0;
+      document.getElementById('timerToggleBtn').textContent = '▶ Старт';
+      document.getElementById('timerDot').className = 'w-2 h-2 rounded-full bg-slate-500';
+      updateTimerUi();
+    };
+
+    document.getElementById('timerApplyBtn').onclick = () => {
+      const minsToAdd = Math.max(1, Math.ceil(timerSeconds / 60));
+      addMinutesToCalc(minsToAdd);
+    };
+
+    /* ================= PRICE PICKER ("+ Из прайса ->" adds minutes + applies complexity) ================= */
+    function openPricePicker() {
+      const list = document.getElementById('pricePickerList');
+      list.innerHTML = state.workPresets.map(wp => {
+        const estCost = Math.round((wp.minutes / 60) * (Number(state.rate) || 0) * wp.multiplier);
+        return `
+          <button type="button" data-pickwp="${wp.id}"
+            class="w-full text-left bg-[#0b0f19] hover:bg-slate-800/80 border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-semibold text-white">${escapeHtml(wp.name)}</div>
+              <div class="text-[11px] font-mono text-slate-400">+${wp.minutes} мин (${(wp.minutes / 60).toFixed(2)} ч) • Сложность ×${wp.multiplier}</div>
+            </div>
+            <div class="text-xs font-mono font-bold text-indigo-400 shrink-0">+${formatRub(estCost)}</div>
+          </button>
+        `;
+      }).join('');
+
+      list.querySelectorAll('[data-pickwp]').forEach(btn => {
+        btn.onclick = () => {
+          const wp = state.workPresets.find(w => w.id === btn.dataset.pickwp);
+          if (wp) {
+            // ADD minutes instead of replacing!
+            addMinutesToCalc(wp.minutes);
+            // Switch complexity dropdown to this work's complexity
+            document.getElementById('calcComplexitySelect').value = wp.id;
+            calcAddedWorks.push({ name: wp.name, minutes: wp.minutes, multiplier: wp.multiplier });
+            renderCalcAddedWorks();
+            updateCalcSummary();
+          }
+          document.getElementById('pricePickerModal').classList.add('hidden');
+          document.getElementById('pricePickerModal').classList.remove('flex');
+        };
+      });
+
+      const pm = document.getElementById('pricePickerModal');
+      pm.classList.remove('hidden');
+      pm.classList.add('flex');
+    }
+
+    document.getElementById('openPricePickerBtn').onclick = openPricePicker;
+    document.getElementById('closePricePickerBtn').onclick = () => {
+      document.getElementById('pricePickerModal').classList.add('hidden');
+      document.getElementById('pricePickerModal').classList.remove('flex');
+    };
+
+    /* ================= CUSTOM WORKS & COMPLEXITY MANAGEMENT ================= */
+    function renderWorkPresetsManagers() {
+      const renderList = (containerId) => {
+        const el = document.getElementById(containerId);
+        el.innerHTML = state.workPresets.map(wp => {
+          const estCost = Math.round((wp.minutes / 60) * (Number(state.rate) || 0) * wp.multiplier);
+          return `
+            <div class="bg-[#0b0f19] border border-slate-800 rounded-xl p-3 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-xs font-semibold text-white">${escapeHtml(wp.name)}</div>
+                <div class="text-[11px] font-mono text-slate-400">${wp.minutes} мин • Сложность: <span class="text-indigo-400">×${wp.multiplier}</span> • ~${formatRub(estCost)}</div>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" data-editwp="${wp.id}" class="px-2.5 py-1 rounded-lg bg-[#182032] text-xs">Изм.</button>
+                <button type="button" data-delwp="${wp.id}" class="px-2 py-1 rounded-lg text-rose-400 text-xs">✕</button>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        el.querySelectorAll('[data-editwp]').forEach(btn => {
+          btn.onclick = () => openCustomWorkModal(state.workPresets.find(w => w.id === btn.dataset.editwp));
+        });
+        el.querySelectorAll('[data-delwp]').forEach(btn => {
+          btn.onclick = () => {
+            if (state.workPresets.length <= 1) return;
+            state.workPresets = state.workPresets.filter(w => w.id !== btn.dataset.delwp);
+            saveState();
+            renderComplexityDropdown();
+            renderWorkPresetsManagers();
+          };
+        });
+      };
+
+      renderList('workPresetsList');
+      renderList('priceListWorks');
+    }
+
+    function openCustomWorkModal(wp = null) {
+      document.getElementById('customWorkModalTitle').textContent = wp ? 'Изменить работу и сложность' : 'Добавить работу и сложность';
+      document.getElementById('cwId').value = wp?.id || '';
+      document.getElementById('cwName').value = wp?.name || '';
+      document.getElementById('cwMinutes').value = wp?.minutes ?? 60;
+      document.getElementById('cwMultiplier').value = wp?.multiplier ?? 1.2;
+
+      const cm = document.getElementById('customWorkModal');
+      cm.classList.remove('hidden');
+      cm.classList.add('flex');
+    }
+
+    document.getElementById('openCustomWorkModalBtn').onclick = () => openCustomWorkModal(null);
+    document.getElementById('addWorkPresetBtn2').onclick = () => openCustomWorkModal(null);
+    document.getElementById('addWorkPresetBtn3').onclick = () => openCustomWorkModal(null);
+    document.getElementById('closeCustomWorkModalBtn').onclick = () => {
+      document.getElementById('customWorkModal').classList.add('hidden');
+      document.getElementById('customWorkModal').classList.remove('flex');
+    };
+
+    document.getElementById('customWorkForm').onsubmit = (e) => {
+      e.preventDefault();
+      const id = document.getElementById('cwId').value || `wp-${Date.now()}`;
+      const item = {
+        id,
+        name: document.getElementById('cwName').value.trim(),
+        minutes: Math.max(0, Number(document.getElementById('cwMinutes').value) || 0),
+        multiplier: Math.max(0.1, Number(document.getElementById('cwMultiplier').value) || 1.0)
+      };
+
+      const idx = state.workPresets.findIndex(w => w.id === id);
+      if (idx >= 0) state.workPresets[idx] = item;
+      else state.workPresets.push(item);
+
+      saveState();
+      renderComplexityDropdown();
+      renderWorkPresetsManagers();
+      document.getElementById('calcComplexitySelect').value = id;
+      updateCalcSummary();
+
+      document.getElementById('customWorkModal').classList.add('hidden');
+      document.getElementById('customWorkModal').classList.remove('flex');
+    };
+
+    /* ================= RATE, BACKUP, NAVIGATION, THEME ================= */
+    document.getElementById('rateInput').value = state.rate;
+    document.getElementById('saveRateBtn').onclick = () => {
+      state.rate = Math.max(0, Number(document.getElementById('rateInput').value) || 0);
+      saveState();
+      renderStats();
+      renderWorkPresetsManagers();
+      updateCalcSummary();
+      alert('Нормо-час обновлён!');
+    };
+
+    document.getElementById('exportJsonBtn').onclick = () => {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `servicecalc-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    };
+
+    document.getElementById('importJsonInput').onchange = (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const imported = JSON.parse(String(reader.result));
+          if (Array.isArray(imported.orders)) {
+            state = { ...state, ...imported };
+            saveState();
+            renderOrders();
+            renderComplexityDropdown();
+            renderWorkPresetsManagers();
+            alert('Резервная копия успешно загружена.');
+          }
+        } catch {
+          alert('Ошибка чтения JSON.');
+        }
+      };
+      reader.readAsText(file);
+    };
+
+    document.querySelectorAll('.nav-btn').forEach(btn => {
+      btn.onclick = () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('.nav-btn').forEach(b => {
+          b.classList.remove('text-indigo-400', 'font-semibold');
+          b.classList.add('text-slate-400');
+        });
+        btn.classList.add('text-indigo-400', 'font-semibold');
+        btn.classList.remove('text-slate-400');
+
+        ['orders', 'calc', 'rate', 'backup'].forEach(t => {
+          document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+        });
+      };
+    });
+
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      state.search = e.target.value;
+      renderOrders();
+    });
+
+    document.getElementById('themeToggle').onclick = () => {
+      document.documentElement.classList.toggle('dark');
+      const isDark = document.documentElement.classList.contains('dark');
+      document.body.className = isDark
+        ? 'bg-[#0b0f19] text-slate-100 min-h-screen pb-24 transition-colors'
+        : 'bg-slate-100 text-slate-900 min-h-screen pb-24 transition-colors';
+      document.getElementById('themeToggle').textContent = isDark ? '☀️' : '🌙';
+    };
+
+    if (window.Telegram?.WebApp) {
+      window.Telegram.WebApp.ready();
+      window.Telegram.WebApp.expand();
+    }
+
+    renderOrders();
+    renderComplexityDropdown();
+    renderWorkPresetsManagers();
+    updateCalcSummary();
+  </script>
+</body>
+</html>
